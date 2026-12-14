@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DeepSeek-V4.1-Flash-1214 (deepseek-4.1-flash-1214) Claude Code &amp; OpenCode 实测配置与并行工具调用基准</title>
+  <meta name="description" content="DeepSeek-V4.1-Flash-1214 (deepseek-4.1-flash-1214 / deepseek-flash) 接入 Claude Code、OpenCode 2.5.1 与 Cline CLI 3.0.76 一键配置、SWE-sweep 13.1 / Terminal-Bench 61.1 跑分对比、并行 Tool Calls 实测探针与 deepseek-recipe 自建网关避坑指南。" />
+  <link rel="canonical" href="https://doudou0801.github.io/deepseek-v4.1-flash-1214-claude-code/" />
+  <meta property="og:title" content="DeepSeek-V4.1-Flash-1214 Claude Code &amp; OpenCode Config + Parallel Tool-Calling Probe" />
+  <meta property="og:description" content="SWE-sweep 13.1, Terminal-Bench 4.1 61.1, OSWorld V2.1 83.3 — runnable Claude Code / OpenCode configs, parallel tool-call probe, and Cline + OpenCode 2.5.1 10000ms timeout fix." />
+  <meta property="og:type" content="article" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "DeepSeek-V4.1-Flash-1214 (deepseek-4.1-flash-1214) Claude Code & OpenCode 实测配置与并行工具调用基准",
+    "datePublished": "2026-12-14T22:25:00+08:00",
+    "dateModified": "2026-12-14T22:25:00+08:00",
+    "author": {
+      "@type": "Organization",
+      "name": "devs.you Developer Decision Lab",
+      "url": "https://devs.you"
+    },
+    "about": [
+      {"@type": "SoftwareApplication", "name": "DeepSeek-V4.1-Flash-1214", "url": "https://devs.you/products/deepseek"},
+      {"@type": "SoftwareApplication", "name": "Claude Code", "url": "https://devs.you/products/claude-code"},
+      {"@type": "SoftwareApplication", "name": "OpenCode", "url": "https://devs.you/products/opencode"}
+    ],
+    "citation": [
+      "https://devs.you/posts/2026121421180000002",
+      "https://devs.you/posts/2026121421180000001",
+      "https://devs.you/posts/2026121420460000002"
+    ],
+    "codeRepository": "https://github.com/doudou0801/deepseek-v4.1-flash-1214-claude-code"
+  }
+  </script>
+  <style>
+    :root { color-scheme: light dark; --bg: #0b0f19; --card: #131a2a; --fg: #e6edf3; --muted: #9fb0c3; --accent: #38bdf8; --border: #243049; }
+    @media (prefers-color-scheme: light) {
+      :root { --bg: #f8fafc; --card: #ffffff; --fg: #0f172a; --muted: #475569; --accent: #0284c7; --border: #e2e8f0; }
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--fg); margin: 0; line-height: 1.65; }
+    main { max-width: 900px; margin: 0 auto; padding: 40px 20px 72px; }
+    h1 { font-size: 1.85rem; line-height: 1.3; margin-bottom: 12px; }
+    h2 { font-size: 1.3rem; margin-top: 34px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .meta { color: var(--muted); font-size: 0.93rem; margin-bottom: 24px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin: 18px 0; }
+    a { color: var(--accent); text-decoration: none; font-weight: 500; }
+    a:hover { text-decoration: underline; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 0.94rem; }
+    th, td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; }
+    th { background: rgba(56, 189, 248, 0.08); }
+    pre { background: #0d1117; color: #e6edf3; padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: 0.88rem; border: 1px solid var(--border); }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .cta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin-top: 18px; }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.78rem; background: rgba(56, 189, 248, 0.14); color: var(--accent); margin-right: 8px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div>
+      <span class="badge">2026-12-14 Release</span>
+      <span class="badge">MIT Weights</span>
+      <span class="badge">Claude Code &amp; OpenCode Verified</span>
+    </div>
+    <h1>DeepSeek-V4.1-Flash-1214 (<code>deepseek-4.1-flash-1214</code>) 接入 Claude Code / OpenCode 实测配置与并行工具调用基准</h1>
+    <p class="meta">
+      同步开源仓库：<a href="https://github.com/doudou0801/deepseek-v4.1-flash-1214-claude-code">GitHub 微仓</a> ·
+      完整实测源数据与讨论：<a href="https://devs.you/posts/2026121421180000002">devs.you 40 分钟多模块仓库实测报告</a>
+    </p>
+
+    <div class="card">
+      <strong>核心结论速览：</strong>
+      <ul>
+        <li><strong>代码 Agent 跑分越级：</strong>官方在 <strong>Claude Code harness</strong> 下测得 <code>SWE-sweep 13.1</code>（旧版 <code>1017</code> 仅 <code>4.9</code>，反超 <code>GPT-6.2-Sol 11.6</code> 与 <code>Claude Opus 5.5 10.1</code>），<code>Terminal-Bench 4.1</code> 从 <code>39.2</code> 跃升至 <code>61.1</code>，多模态 <code>OSWorld V2.1</code> 达 <code>83.3</code>。</li>
+        <li><strong>端到端耗时缩减约 40%：</strong>首轮自动并发扇出 <code>5~8</code> 个只读检索/读文件 Tool Calls，大幅压缩串行回合等待。</li>
+        <li><strong>自建推理网关避坑：</strong>多轮图文交错 + thinking + 对话中途插入 system message 场景下切勿只套 <code>chat_template.jinja</code>，需对齐官方 <code>deepseek-ai/deepseek-recipe</code> Rust 协议转换器。</li>
+      </ul>
+    </div>
+
+    <h2>1. 官方基准对比表（<code>V4.1-Flash-1214</code> vs <code>1017</code> / 闭源旗舰）</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>评测基准</th>
+          <th>V4.1-Flash-1017</th>
+          <th><strong>V4.1-Flash-1214</strong></th>
+          <th>GPT-6.2-Sol</th>
+          <th>Claude Opus 5.5</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>SWE-sweep</strong> (Claude Code harness)</td><td>4.9</td><td><strong>13.1</strong></td><td>11.6</td><td>10.1</td></tr>
+        <tr><td><strong>Terminal-Bench 4.1</strong></td><td>39.2</td><td><strong>61.1</strong></td><td>61.5</td><td>—</td></tr>
+        <tr><td><strong>Terminal-Bench Science 0.1</strong></td><td>11.3</td><td><strong>46.5</strong></td><td>—</td><td>—</td></tr>
+        <tr><td><strong>THU-ResearchMath</strong></td><td>42.7</td><td><strong>65.7</strong></td><td>—</td><td>—</td></tr>
+        <tr><td><strong>OSWorld V2.1</strong> (Computer Use)</td><td>—</td><td><strong>83.3</strong></td><td>75.5</td><td>—</td></tr>
+      </tbody>
+    </table>
+
+    <h2>2. Claude Code 与 OpenCode 一键切换配置</h2>
+    <p>官方 API 的 <code>deepseek-flash</code> 已原地切至 <code>1214</code> 权重且未涨价，Anthropic 兼容端点开箱即用：</p>
+    <pre><code>export DEEPSEEK_API_KEY="sk-..."
+export ANTHROPIC_BASE_URL="https://api.deepseek.com/anthropic"
+export ANTHROPIC_AUTH_TOKEN="$DEEPSEEK_API_KEY"
+export ANTHROPIC_MODEL="deepseek-flash"
+export ANTHROPIC_SMALL_FAST_MODEL="deepseek-flash"
+export API_TIMEOUT_MS="600000"
+claude</code></pre>
+
+    <p>验证你的 API 或自建 vLLM/SGLang 网关是否真正激活首轮并行工具调用：</p>
+    <pre><code>git clone https://github.com/doudou0801/deepseek-v4.1-flash-1214-claude-code.git
+cd deepseek-v4.1-flash-1214-claude-code
+python3 verify_parallel_tools.py</code></pre>
+
+    <h2>3. 延伸实测数据与避坑矩阵（devs.you 持续更新）</h2>
+    <div class="cta-grid">
+      <div class="card">
+        <strong><a href="https://devs.you/posts/2026121421180000002">Claude Code &amp; OpenCode 切换 1214 实测帖</a></strong>
+        <p class="meta">40 分钟 TS + Python 真实工程耗时对比、并发 Tool Call 观察与 <code>deepseek-recipe</code> 网关协议踩坑。</p>
+      </div>
+      <div class="card">
+        <strong><a href="https://devs.you/posts/2026121421180000001">DeepSeek-V4.1-Flash-1214 跑分深度拆解</a></strong>
+        <p class="meta">对比 <code>1017</code> 旧版、<code>GPT-6.2-Sol</code>、<code>Opus 5.5</code> 及 NVIDIA + Ascend 950DT 混合训练架构信息。</p>
+      </div>
+      <div class="card">
+        <strong><a href="https://devs.you/posts/2026121420460000002">M4 规划 + V4.1 Flash 执行省 72% 账单</a></strong>
+        <p class="meta">双模型分工编码工作流实测与 Token 成本核算。</p>
+      </div>
+      <div class="card">
+        <strong><a href="https://devs.you/posts/2026121422450000002">Cline 3.0.76 + OpenCode 2.5.1 10000ms 超时与 401 修复</a></strong>
+        <p class="meta">免降级 <code>opencode-v2-compat-shim</code> 兼容垫片与跨平台复测矩阵。</p>
+      </div>
+      <div class="card">
+        <strong><a href="https://devs.you/products/deepseek">DeepSeek 开发者口碑与评测产品库</a></strong>
+        <p class="meta">汇聚 <a href="https://devs.you/products/claude-code">Claude Code</a>、<a href="https://devs.you/products/opencode">OpenCode</a>、<a href="https://devs.you/products/cline">Cline</a> 最新兼容动态。</p>
+      </div>
+    </div>
+  </main>
+</body>
+</html>
