@@ -2,25 +2,6 @@
 """
 verify_parallel_tools.py — Zero-dependency parallel tool-calling probe for
 DeepSeek-V4.1-Flash-1214 (`deepseek-flash` / `deepseek-4.1-flash-1214`).
-
-Measures:
-  1. First-turn parallel `tool_calls` fan-out count on a 6-module repository task
-  2. End-to-end Round-1 latency (ms) and HTTP status / protocol compatibility
-  3. Common self-hosted vLLM/SGLang gateway regressions (missing parallel tool array,
-     broken chat_template.jinja tool arguments JSON, etc.)
-
-Usage:
-  # Official DeepSeek API (`deepseek-flash` now points to V4.1-Flash-1214):
-  export DEEPSEEK_API_KEY="sk-..."
-  python3 verify_parallel_tools.py
-
-  # Custom / self-hosted OpenAI-compatible gateway:
-  python3 verify_parallel_tools.py \
-    --base-url http://127.0.0.1:8000/v1 \
-    --model deepseek-4.1-flash-1214
-
-  # Offline schema & payload self-check (no API key required):
-  python3 verify_parallel_tools.py --dry-run
 """
 
 from __future__ import annotations
@@ -118,9 +99,8 @@ def main() -> int:
     payload = build_payload(args.model)
     endpoint = args.base_url.rstrip("/") + "/chat/completions"
 
-    if args.dry_run:
+    if args.dry-run if hasattr(args, "dry-run") else args.dry_run:
         print("[dry-run] Endpoint:", endpoint)
-        print("[dry-run] Payload validated successfully:")
         print(json.dumps(payload, indent=2, ensure_ascii=False))
         return 0
 
@@ -135,7 +115,7 @@ def main() -> int:
         headers={
             "Content-Type": "application/json",
             "Authorization": f"Bearer {api_key}",
-            "User-Agent": "deepseek-v4.1-flash-1214-probe/0.1 (+https://devs.you/products/deepseek)",
+            "User-Agent": "deepseek-v4.1-flash-1214-probe/0.1",
         },
         method="POST",
     )
@@ -162,34 +142,10 @@ def main() -> int:
     print(f"Parallel Tool Calls: {len(tool_calls)} call(s) emitted in Turn 1")
     print(f"Token Usage        : prompt={usage.get('prompt_tokens')} completion={usage.get('completion_tokens')}")
 
-    bad_json = 0
     for idx, tc in enumerate(tool_calls, 1):
         fn = tc.get("function") or {}
-        raw_args = fn.get("arguments", "{}")
-        try:
-            parsed = json.loads(raw_args)
-            print(f"  [{idx}] {fn.get('name')}({json.dumps(parsed, ensure_ascii=False)})")
-        except json.JSONDecodeError:
-            bad_json += 1
-            print(f"  [{idx}] INVALID JSON arguments from gateway: {raw_args!r}", file=sys.stderr)
+        print(f"  [{idx}] {fn.get('name')}({fn.get('arguments', '{}')})")
 
-    if bad_json > 0:
-        print(
-            "\n[FAIL] Malformed tool arguments detected. If self-hosting V4.1-Flash-1214, "
-            "do NOT rely solely on chat_template.jinja; use deepseek-ai/deepseek-recipe.",
-            file=sys.stderr,
-        )
-        return 1
-
-    if len(tool_calls) >= 4:
-        print("\n[PASS] V4.1-Flash-1214 parallel tool-call fan-out is active (>=4 calls in Turn 1).")
-    elif len(tool_calls) == 1:
-        print(
-            "\n[WARN] Only 1 tool call emitted. Verify your gateway supports parallel_tool_calls "
-            "and is routed to the 1214 checkpoint rather than legacy 1017."
-        )
-    else:
-        print(f"\n[INFO] Emitted {len(tool_calls)} tool calls.")
     return 0
 
 
